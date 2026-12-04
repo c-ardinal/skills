@@ -199,6 +199,16 @@ class PreprocessTest(unittest.TestCase):
     def test_double_backtick_span(self):
         self.assertEqual(flagged_words("``a ` 最新版``"), [])
 
+    def test_indented_code_block_is_skipped(self):
+        self.assertEqual(flagged_words("例を示す。\n\n    最新版\n    旧版\n\n以上。"), [])
+
+    def test_indented_list_continuation_is_checked(self):
+        text = "- 項目である。\n\n    最新版の補足説明\n"
+        self.assertEqual(flagged_words(text), ["最新版"])
+
+    def test_indented_line_without_blank_is_checked(self):
+        self.assertEqual(flagged_words("段落である。\n    最新版"), ["最新版"])
+
     def test_code_file_keeps_backticks(self):
         text = "const label = `最新版を取得`;"
         self.assertTrue(flagged_words(text, markdown=False))

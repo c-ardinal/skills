@@ -126,6 +126,8 @@ NG_PATTERNS = [
 
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+INDENTED_CODE_RE = re.compile(r"^(?: {4}|\t)")
+LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]")
 # 段落内（空行を跨がない範囲）の改行を含むコードスパンにも一致させる
 INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])+?)(?<!`)\1(?!`)")
 
@@ -227,9 +229,26 @@ def _strip_markdown_code(text: str) -> str:
             result.extend(INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), chunk).split("\n"))
             prose.clear()
 
+    prev_blank = True
+    in_list = False
+    in_indented = False
     for line in lines:
         fence = FENCE_RE.match(line)
         if open_len == 0:
+            is_blank = not line.strip()
+            # インデントコードブロック: 空行直後（リスト文脈外）の4スペース・タブ字下げ行
+            if INDENTED_CODE_RE.match(line) and (in_indented or (prev_blank and not in_list)):
+                flush()
+                in_indented = True
+                result.append(_blank(line))
+                continue
+            if not is_blank:
+                in_indented = False
+                if LIST_ITEM_RE.match(line):
+                    in_list = True
+                elif not line.startswith((" ", "\t")):
+                    in_list = False
+            prev_blank = is_blank
             if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
                 flush()
                 open_char, open_len = fence.group(1)[0], len(fence.group(1))
