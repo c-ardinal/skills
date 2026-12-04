@@ -109,8 +109,8 @@ claude.ai へ Skill 単体で登録する場合は、同ディレクトリを ZI
 
 | 対象ツール | 検査対象 |
 | :--- | :--- |
-| `Write` / `Edit` / `MultiEdit` | Markdown・テキスト・主要なソースコード・設定ファイルへの書込内容 |
-| `Bash` | `git commit`・`gh pr`・`gh issue`・`gh api`（PR/Issue 系）のコマンド文字列と、`-F` / `--body-file` で指定したメッセージファイル |
+| `Write` / `Edit` / `MultiEdit` | Markdown・テキスト・主要なソースコード・設定ファイルへの書込内容。`Edit` / `MultiEdit` は編集前後の全文を検査し、編集で新規に発生した違反のみを指摘する（既存のコードブロック・抑止マーカーを考慮する） |
+| `Bash` | `git commit`・`gh pr`・`gh issue`・`gh api`（PR/Issue 系）のコマンド文字列と、`-F` / `--body-file` / `-F key=@path` で指定したメッセージファイル |
 
 動作要件は `python3`（3.9 以降）である。`python3` が存在しない環境では Hook がエラー終了し、ブロックは発生しない。
 

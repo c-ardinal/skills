@@ -242,6 +242,47 @@ class HookTest(unittest.TestCase):
             payload = {"tool_name": "Edit", "tool_input": {"file_path": str(path), "old_string": "辞書", "new_string": "最新版"}}
             self.assertEqual(self.run_hook(payload).returncode, 0)
 
+    def test_edit_inside_existing_fence_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.md"
+            path.write_text("説明である。\n```\nPLACEHOLDER\n```\n", encoding="utf-8")
+            payload = {"tool_name": "Edit", "tool_input": {"file_path": str(path), "old_string": "PLACEHOLDER", "new_string": "最新版"}}
+            self.assertEqual(self.run_hook(payload).returncode, 0)
+
+    def test_multiedit_inside_existing_region_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.md"
+            path.write_text("<!-- ja-lint-disable -->\nA\n<!-- ja-lint-enable -->\nB\n", encoding="utf-8")
+            payload = {"tool_name": "MultiEdit", "tool_input": {"file_path": str(path), "edits": [{"old_string": "A", "new_string": "セキュリティ面"}]}}
+            self.assertEqual(self.run_hook(payload).returncode, 0)
+            payload["tool_input"]["edits"] = [{"old_string": "B", "new_string": "セキュリティ面"}]
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_edit_ignores_preexisting_violation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.md"
+            path.write_text("既存の最新版という記述。\n\n\n\n末尾の段落である。\n", encoding="utf-8")
+            payload = {"tool_name": "Edit", "tool_input": {"file_path": str(path), "old_string": "末尾の段落", "new_string": "末尾のセクション"}}
+            self.assertEqual(self.run_hook(payload).returncode, 0)
+
+    def test_edit_new_file_falls_back_to_new_string(self):
+        payload = {"tool_name": "Edit", "tool_input": {"file_path": "/nonexistent/x.md", "old_string": "a", "new_string": "旧版"}}
+        self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_gh_api_field_file_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "body.md").write_text("運用面を改善する。\n", encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/pulls -f title=test -F body=@body.md"}}
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+            payload["tool_input"]["command"] = "gh api repos/o/r/pulls --field 'body=@body.md'"
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_gh_api_field_file_clean_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "body.md").write_text("運用の観点で改善する。\n", encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/pulls -F body=@body.md -F private=true"}}
+            self.assertEqual(self.run_hook(payload).returncode, 0)
+
     def test_git_commit_blocks(self):
         payload = {"tool_name": "Bash", "tool_input": {"command": 'git commit -m "最新版へ更新"'}}
         self.assertEqual(self.run_hook(payload).returncode, 2)

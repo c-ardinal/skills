@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,6 +137,7 @@ MARKER_REGION_END = "ja-lint-enable"
 COMMIT_CMD_RE = re.compile(r"\bgit\b[^\n|;&]*?\scommit\b")
 GH_TEXT_CMD_RE = re.compile(r"\bgh\s+(?:pr|issue)\s+(?:create|edit|comment|review)\b")
 GH_API_TEXT_RE = re.compile(r"\bgh\s+api\b[^\n]*?(?:/pulls|/issues|/comments|/reviews)")
+API_FIELD_FILE_RE = re.compile(r"(?:^|\s)(?:-F|--field)(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
 MESSAGE_FILE_RE = re.compile(r"(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
 
 
@@ -341,7 +343,7 @@ def find_violations(text: str, markdown: bool = True) -> list[Finding]:
     return findings
 
 
-def format_findings(text: str, findings: list[Finding], label: str = "") -> list[str]:
+def _format_all(text: str, findings: list[Finding], label: str = "") -> list[str]:
     messages = []
     prefix = f"[{label}] " if label else ""
     for f in findings:
@@ -350,11 +352,16 @@ def format_findings(text: str, findings: list[Finding], label: str = "") -> list
         snippet = text[start:end].replace("\n", " ")
         word = text[f.start:f.end]
         messages.append(f"- {prefix}「{word}」 `...{snippet}...` -> {f.advice}")
-    return list(dict.fromkeys(messages))
+    return messages
+
+
+def check_text_all(text: str, markdown: bool = True, label: str = "") -> list[str]:
+    """重複を除去しない指摘一覧（編集前後の差分判定用）。"""
+    return _format_all(text, find_violations(text, markdown), label)
 
 
 def check_text(text: str, markdown: bool = True, label: str = "") -> list[str]:
-    return format_findings(text, find_violations(text, markdown), label)
+    return list(dict.fromkeys(check_text_all(text, markdown, label)))
 
 
 # ---------------------------------------------------------------------------
@@ -363,17 +370,6 @@ def check_text(text: str, markdown: bool = True, label: str = "") -> list[str]:
 
 def _is_markdown_path(path: str) -> bool:
     return path.lower().endswith(MARKDOWN_EXTENSIONS)
-
-
-def _file_disables_lint(path: Path) -> bool:
-    """既存ファイルにファイル単位の抑止マーカーがあるか判定する（Markdownのコード部分は除外）。"""
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return False
-    if _is_markdown_path(str(path)):
-        text = _strip_markdown_code(text)
-    return MARKER_FILE in text
 
 
 def _message_files(command: str, cwd: Path) -> list[Path]:
@@ -394,43 +390,110 @@ def _message_files(command: str, cwd: Path) -> list[Path]:
     return paths
 
 
-def collect_hook_targets(payload: dict) -> list[tuple[str, bool, str]]:
-    """検査対象の (テキスト, Markdown扱いか, ラベル) を列挙する。"""
+def _api_field_files(command: str, cwd: Path) -> list[Path]:
+    """gh api の -F/--field key=@path で指定したファイルを列挙する（@- の標準入力は対象外）。"""
+    paths = []
+    for m in API_FIELD_FILE_RE.finditer(command):
+        try:
+            token = shlex.split(m.group(1))[0]
+        except (ValueError, IndexError):
+            continue
+        _, _, raw = token.partition("=@")
+        if not raw or raw == "-":
+            continue
+        candidate = Path(os.path.expanduser(raw))
+        if not candidate.is_absolute():
+            candidate = cwd / candidate
+        if candidate.is_file():
+            paths.append(candidate)
+    return paths
+
+
+def _apply_edits(original: str, edits: list[dict]) -> str | None:
+    """Edit/MultiEdit の適用後テキストを生成する。old_string 不一致時は None を返す。"""
+    text = original
+    for edit in edits:
+        old, new = edit.get("old_string"), edit.get("new_string")
+        if not isinstance(old, str) or not isinstance(new, str) or not old or old not in text:
+            return None
+        text = text.replace(old, new) if edit.get("replace_all") else text.replace(old, new, 1)
+    return text
+
+
+def _new_findings(before: str, after: str, markdown: bool, label: str) -> list[str]:
+    """編集前後の全文を検査し、編集で新規に発生した違反のみを返す。
+
+    コードブロック・抑止マーカー等の周辺コンテキストを考慮したうえで判定するため、
+    new_string 単体の検査より誤検知が少ない。既存の違反は編集をブロックしない。
+    """
+    previous = Counter(check_text_all(before, markdown, label))
+    result = []
+    for message in check_text_all(after, markdown, label):
+        if previous[message] > 0:
+            previous[message] -= 1
+        else:
+            result.append(message)
+    return list(dict.fromkeys(result))
+
+
+def _edit_errors(tool_name: str, tool_input: dict, file_path: str, markdown: bool, label: str) -> list[str]:
+    edits = tool_input.get("edits") if tool_name == "MultiEdit" else [tool_input]
+    edits = [e for e in (edits or []) if isinstance(e, dict)]
+    path = Path(file_path)
+    try:
+        original = path.read_text(encoding="utf-8") if path.is_file() else None
+    except OSError:
+        original = None
+    if original is not None:
+        updated = _apply_edits(original, edits)
+        if updated is not None:
+            return _new_findings(original, updated, markdown, label)
+    # 既存ファイルを参照できない場合は new_string 単体で検査する
+    errors: list[str] = []
+    for edit in edits:
+        if isinstance(edit.get("new_string"), str):
+            errors.extend(check_text(edit["new_string"], markdown, label))
+    return errors
+
+
+def collect_hook_errors(payload: dict) -> list[str]:
+    """Hookペイロードから違反メッセージを列挙する。"""
     tool_name = payload.get("tool_name", "")
     tool_input = payload.get("tool_input") or {}
     cwd = Path(payload.get("cwd") or os.getcwd())
-    targets: list[tuple[str, bool, str]] = []
+    errors: list[str] = []
 
     if tool_name in ("Write", "Edit", "MultiEdit"):
         file_path = tool_input.get("file_path", "")
         if not file_path.lower().endswith(TARGET_EXTENSIONS):
             return []
-        if tool_name != "Write" and _file_disables_lint(Path(file_path)):
-            return []
         markdown = _is_markdown_path(file_path)
         label = os.path.basename(file_path)
-        if isinstance(tool_input.get("content"), str):
-            targets.append((tool_input["content"], markdown, label))
-        if isinstance(tool_input.get("new_string"), str):
-            targets.append((tool_input["new_string"], markdown, label))
-        for edit in tool_input.get("edits") or []:
-            if isinstance(edit, dict) and isinstance(edit.get("new_string"), str):
-                targets.append((edit["new_string"], markdown, label))
+        if tool_name == "Write":
+            if isinstance(tool_input.get("content"), str):
+                errors.extend(check_text(tool_input["content"], markdown, label))
+        else:
+            errors.extend(_edit_errors(tool_name, tool_input, file_path, markdown, label))
 
     elif tool_name == "Bash":
         command = tool_input.get("command", "")
         is_commit = bool(COMMIT_CMD_RE.search(command))
         is_gh_text = bool(GH_TEXT_CMD_RE.search(command))
-        if is_commit or is_gh_text or GH_API_TEXT_RE.search(command):
-            targets.append((command, True, "command"))
+        is_gh_api = bool(GH_API_TEXT_RE.search(command))
+        if is_commit or is_gh_text or is_gh_api:
+            errors.extend(check_text(command, True, "command"))
+        files: list[Path] = []
         if is_commit or is_gh_text:
-            for path in _message_files(command, cwd):
-                try:
-                    targets.append((path.read_text(encoding="utf-8", errors="ignore"), True, path.name))
-                except OSError:
-                    pass
+            files.extend(_message_files(command, cwd))
+        if is_gh_api:
+            files.extend(_api_field_files(command, cwd))
+        for path in files:
+            try:
+                errors.extend(check_text(path.read_text(encoding="utf-8", errors="ignore"), True, path.name))
+            except OSError:
+                pass
 
-    return targets
+    return list(dict.fromkeys(errors))
 
 
 def run_hook() -> int:
@@ -441,10 +504,7 @@ def run_hook() -> int:
     if not isinstance(payload, dict):
         return 0
 
-    errors: list[str] = []
-    for text, markdown, label in collect_hook_targets(payload):
-        errors.extend(check_text(text, markdown, label))
-    errors = list(dict.fromkeys(errors))
+    errors = collect_hook_errors(payload)
     if not errors:
         return 0
 
