@@ -12,7 +12,28 @@
       "source": "./plugins/ja-editorial-guard",
       "description": "英語直訳の漢語と口語的な和語を排除し、熟語とカタカナ語を中心とした日本語へ校正するSkillと検知Hook",
       "category": "writing",
-      "tags": ["japanese", "writing", "lint", "hooks"]
+      "tags": [
+        "japanese",
+        "writing",
+        "lint",
+        "hooks"
+      ]
+    },
+    {
+      "name": "emil",
+      "source": {
+        "source": "github",
+        "repo": "emilkowalski/skills"
+      },
+      "description": "Emil Kowalski 氏によるUI設計・アニメーション・モーション・ジェスチャー・デザインレビュー用Skill群（外部リポジトリ emilkowalski/skills の最新コミットを参照）",
+      "homepage": "https://github.com/emilkowalski/skills",
+      "category": "design",
+      "tags": [
+        "external",
+        "design",
+        "animation",
+        "ui"
+      ]
     }
   ]
 }

@@ -4,9 +4,12 @@ c-ardinal の個人用エージェントSkill群を管理するリポジトリ�
 
 ## 収録プラグイン
 
-| プラグイン | 概要 | 構成要素 |
-| :--- | :--- | :--- |
-| [ja-editorial-guard](plugins/ja-editorial-guard) | 英語直訳の漢語と口語的な和語を排除し、熟語とカタカナ語を中心とした日本語へ校正する | Skill・PreToolUse Hook |
+| プラグイン | 出典 | 概要 | 構成要素 |
+| :--- | :--- | :--- | :--- |
+| [ja-editorial-guard](plugins/ja-editorial-guard) | 本リポジトリ | 英語直訳の漢語と口語的な和語を排除し、熟語とカタカナ語を中心とした日本語へ校正する | Skill・PreToolUse Hook |
+| [emil](https://github.com/emilkowalski/skills) | **外部**（emilkowalski/skills） | UI 設計・アニメーション・モーション・ジェスチャー・デザインレビュー用の Skill 群 | Skill |
+
+外部由来のプラグインは本リポジトリへ複製せず、`marketplace.json` から GitHub ソースとして参照する。`ref`・`sha` を固定しないため、導入・更新時は常に外部リポジトリのデフォルトブランチ最新コミットを取得する。仕様・ライセンスは各外部リポジトリの記載に従う。
 
 ## リポジトリ構成
 
@@ -103,6 +106,7 @@ claude plugin validate .
 - `plugins/` 配下のディレクトリと `marketplace.json` の登録内容の不一致
 - `plugin.json` の `name` とディレクトリ名の不一致、`version` の未設定
 - プラグイン直下の `README.md` の欠落
+- 外部プラグインの不正な定義（GitHub 以外のソース、`ref`・`sha` の固定、`external` タグ・README 収録一覧へのリンクの欠落、名称重複）
 - `SKILL.md` の frontmatter 欠落、`name` とディレクトリ名の不一致
 - `${CLAUDE_PLUGIN_ROOT}` を参照しない Hook コマンド
 - プラグイン名と一致しない `tests/` 配下のディレクトリ
@@ -123,6 +127,17 @@ claude plugin validate .
 2. `.claude-plugin/marketplace.json` の `plugins` 配列へエントリを追加し、本 README の「収録プラグイン」表へ1行追加する。
 3. スクリプトを含む場合は `tests/<plugin-name>/test_*.py` を作成する。
 4. `./scripts/run_tests.sh` と `claude plugin validate .` で検証する。
+
+### 外部プラグインの追加手順
+
+claude.ai では同一リポジトリ名（例: `<owner>/skills`）のマーケットプレイスを複数登録できない。名称が衝突する外部マーケットプレイスのプラグインは、以下の手順で本マーケットプレイス経由の参照へ切替える。
+
+1. 外部リポジトリの `.claude-plugin/marketplace.json` を確認し、対象プラグインの名称と配置を特定する。
+2. 本リポジトリの `marketplace.json` の `plugins` 配列へ、`"source": { "source": "github", "repo": "<owner>/<repo>" }` 形式のエントリを追加する。`tags` へ `external` を含める。外部プラグインがリポジトリ直下以外に存在する場合は `git-subdir` 形式を使用し、構造検証を併せて拡張する。
+3. 本 README の「収録プラグイン」表へ、出典を **外部** と明記した1行を追加する。
+4. `./scripts/run_tests.sh` と `claude plugin validate .` で検証する。
+
+外部プラグインは `plugins/` 配下・`tests/` 配下のディレクトリを作成しない。`version` の管理も外部リポジトリ側に従う。
 
 既存プラグインを更新した場合は、`plugin.json` の `version` を更新する。`version` を据え置いた場合、導入済み環境へ更新内容は配信されない。
 
