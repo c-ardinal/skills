@@ -209,6 +209,9 @@ class PreprocessTest(unittest.TestCase):
     def test_indented_line_without_blank_is_checked(self):
         self.assertEqual(flagged_words("段落である。\n    最新版"), ["最新版"])
 
+    def test_inline_code_ending_with_url_is_skipped(self):
+        self.assertEqual(flagged_words("`最新版 https://example.com` を参照する。"), [])
+
     def test_code_file_keeps_backticks(self):
         text = "const label = `最新版を取得`;"
         self.assertTrue(flagged_words(text, markdown=False))
@@ -321,6 +324,12 @@ class HookTest(unittest.TestCase):
             payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/pulls -f title=test -F body=@body.md"}}
             self.assertEqual(self.run_hook(payload).returncode, 2)
             payload["tool_input"]["command"] = "gh api repos/o/r/pulls --field 'body=@body.md'"
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_gh_api_input_file_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "body.json").write_text('{"title":"test","body":"最新版"}', encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/issues --input body.json"}}
             self.assertEqual(self.run_hook(payload).returncode, 2)
 
     def test_gh_api_field_file_clean_passes(self):

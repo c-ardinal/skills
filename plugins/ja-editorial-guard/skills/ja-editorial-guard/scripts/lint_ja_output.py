@@ -124,7 +124,7 @@ NG_PATTERNS = [
     ),
 ]
 
-URL_RE = re.compile(r"https?://\S+")
+URL_RE = re.compile(r"https?://[^\s`]+")
 FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 INDENTED_CODE_RE = re.compile(r"^(?: {4}|\t)")
 LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]")
@@ -140,6 +140,7 @@ MARKER_REGION_END = "ja-lint-enable"
 COMMIT_CMD_RE = re.compile(r"\bgit\b[^\n|;&]*?\scommit\b")
 GH_TEXT_CMD_RE = re.compile(r"\bgh\s+(?:pr|issue)\s+(?:create|edit|comment|review)\b")
 GH_API_TEXT_RE = re.compile(r"\bgh\s+api\b[^\n]*?(?:/pulls|/issues|/comments|/reviews)")
+API_INPUT_FILE_RE = re.compile(r"(?:^|\s)--input(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
 API_FIELD_FILE_RE = re.compile(r"(?:^|\s)(?:-F|--field)(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
 MESSAGE_FILE_RE = re.compile(r"(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
 
@@ -308,9 +309,9 @@ def _mask_whitelist(text: str) -> str:
 
 def prepare(text: str, markdown: bool) -> str | None:
     """検査用テキストを生成する。全置換は同一長のため、位置は原文と一致する。"""
-    cleaned = URL_RE.sub(lambda m: _blank(m.group(0)), text)
-    if markdown:
-        cleaned = _strip_markdown_code(cleaned)
+    # コードスパンの区切り記号を URL マスクで消費しないよう、Markdown コード除外を先に実行する
+    cleaned = _strip_markdown_code(text) if markdown else text
+    cleaned = URL_RE.sub(lambda m: _blank(m.group(0)), cleaned)
     cleaned = _apply_markers(cleaned)
     if cleaned is None:
         return None
@@ -446,14 +447,22 @@ def _message_files(command: str, cwd: Path) -> list[Path]:
 
 
 def _api_field_files(command: str, cwd: Path) -> list[Path]:
-    """gh api の -F/--field key=@path で指定したファイルを列挙する（@- の標準入力は対象外）。"""
+    """gh api の -F/--field key=@path と --input path で指定したファイルを列挙する（標準入力は対象外）。"""
     paths = []
+    raws: list[str] = []
     for m in API_FIELD_FILE_RE.finditer(command):
         try:
             token = shlex.split(m.group(1))[0]
         except (ValueError, IndexError):
             continue
-        _, _, raw = token.partition("=@")
+        raws.append(token.partition("=@")[2])
+    # --input <file>: リクエストボディ全体をファイルから読み込む指定
+    for m in API_INPUT_FILE_RE.finditer(command):
+        try:
+            raws.append(shlex.split(m.group(1))[0])
+        except (ValueError, IndexError):
+            continue
+    for raw in raws:
         if not raw or raw == "-":
             continue
         candidate = Path(os.path.expanduser(raw))
