@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "plugins/ja-editorial-guard/skills/ja-editorial-guard/scripts/lint_ja_output.py"
 sys.path.insert(0, str(SCRIPT.parent))
 

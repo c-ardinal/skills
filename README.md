@@ -22,8 +22,11 @@ c-ardinal の個人用エージェントSkill群を管理するリポジトリ�
 │           ├── SKILL.md                # 校正プロトコル本体
 │           ├── references/ng-dictionary.md
 │           └── scripts/lint_ja_output.py
-├── tests/                              # lint スクリプトの単体テスト
-└── .github/workflows/test.yml          # テスト・マニフェスト検証の CI
+├── tests/
+│   ├── _repo/                          # リポジトリ全体の構造検証（全プラグイン共通）
+│   └── ja-editorial-guard/             # プラグイン固有のテスト（ディレクトリ名 = プラグイン名）
+├── scripts/run_tests.sh                # 全テストの一括実行
+└── .github/workflows/test.yml          # テスト・全プラグインのマニフェスト検証の CI
 ```
 
 ## 導入手順
@@ -147,17 +150,36 @@ python3 plugins/ja-editorial-guard/skills/ja-editorial-guard/scripts/lint_ja_out
 ### テスト
 
 ```bash
-python3 -m unittest discover -s tests -v
+./scripts/run_tests.sh -v      # 全テスト
+python3 -m unittest discover -s tests/ja-editorial-guard -t tests/ja-editorial-guard   # 特定プラグインのみ
 claude plugin validate .
 ```
 
-テストは過検知・検知漏れの事例集、Hook の入出力、リポジトリ内文書の自己検査で構成する。
+`run_tests.sh` は `tests/` 直下の各ディレクトリを独立プロセスで実行する。このため、プラグイン間でテストモジュール名が重複しても衝突しない。CI は同スクリプトと、`plugins/*/` 全件の `claude plugin validate` を実行する。プラグイン追加時に CI 定義の変更は不要である。
+
+`tests/_repo/` は以下の不整合を検出する。
+
+- `plugins/` 配下のディレクトリと `marketplace.json` の登録内容の不一致
+- `plugin.json` の `name` とディレクトリ名の不一致、`version` の未設定
+- `SKILL.md` の frontmatter 欠落、`name` とディレクトリ名の不一致
+- `${CLAUDE_PLUGIN_ROOT}` を参照しない Hook コマンド
+- プラグイン名と一致しない `tests/` 配下のディレクトリ
+
+### 命名規則
+
+| 対象 | 規則 |
+| :--- | :--- |
+| プラグインディレクトリ | `plugins/<plugin-name>/`（kebab-case、`plugin.json` の `name` と一致） |
+| Skill ディレクトリ | `plugins/<plugin-name>/skills/<skill-name>/`（`SKILL.md` の `name` と一致） |
+| テストディレクトリ | `tests/<plugin-name>/`（プラグイン名と一致）。全体共通は `tests/_repo/` |
+| テストファイル | `test_*.py`（unittest の探索対象） |
 
 ### Skill の追加手順
 
 1. `plugins/<plugin-name>/` を作成し、`.claude-plugin/plugin.json` と `skills/<skill-name>/SKILL.md` を配置する。
 2. `.claude-plugin/marketplace.json` の `plugins` 配列へエントリを追加する。
-3. `claude plugin validate .` でマニフェストを検証する。
+3. スクリプトを含む場合は `tests/<plugin-name>/test_*.py` を作成する。
+4. `./scripts/run_tests.sh` と `claude plugin validate .` で検証する。
 
 既存プラグインを更新した場合は、`plugin.json` の `version` を更新する。`version` を据え置いた場合、導入済み環境へ更新内容は配信されない。
 
