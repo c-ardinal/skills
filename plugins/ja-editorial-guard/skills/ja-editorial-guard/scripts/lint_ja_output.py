@@ -638,7 +638,9 @@ def collect_hook_errors(payload: dict) -> list[str]:
             messages = _message_args(command, is_gh_api)
             # ヒアドキュメント本文（標準入力経由の本文）は引数抽出の成否と独立して検査する
             heredocs = _heredoc_bodies(command)
-            messages += heredocs
+            for body in heredocs:
+                # gh api --input - 等の JSON 本文はエスケープを復元した文字列値も検査する
+                messages.extend(_decoded_texts(body) if is_gh_api else [body])
             if not messages or (_reads_stdin(command) and not heredocs):
                 messages.append(command)
             for text in messages:
