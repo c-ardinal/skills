@@ -125,7 +125,7 @@ NG_PATTERNS = [
 ]
 
 URL_RE = re.compile(r"https?://\S+")
-FENCE_RE = re.compile(r"^[ \t]*(```|~~~)")
+FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 INLINE_CODE_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 
 MARKER_FILE = "ja-lint-disable-file"
@@ -209,26 +209,31 @@ def _blank(segment: str) -> str:
 
 
 def _strip_markdown_code(text: str) -> str:
+    """コードブロックとインラインコードを空白化する。
+
+    閉じフェンスは開きフェンスと同一文字・同等以上の長さで、後続文字のない行のみ受理する
+    （CommonMark 準拠。4連バッククォート内の3連バッククォートで終了しない）。
+    """
     lines = text.split("\n")
-    in_fence = False
-    fence_token = ""
+    open_char, open_len = "", 0
     result = []
     for line in lines:
         fence = FENCE_RE.match(line)
-        if fence:
-            token = fence.group(1)
-            if not in_fence:
-                in_fence, fence_token = True, token
+        if open_len == 0:
+            if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+                open_char, open_len = fence.group(1)[0], len(fence.group(1))
                 result.append(_blank(line))
                 continue
-            if token == fence_token:
-                in_fence = False
-                result.append(_blank(line))
-                continue
-        if in_fence:
-            result.append(_blank(line))
+            result.append(INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), line))
             continue
-        result.append(INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), line))
+        if (
+            fence
+            and fence.group(1)[0] == open_char
+            and len(fence.group(1)) >= open_len
+            and not fence.group(2).strip()
+        ):
+            open_char, open_len = "", 0
+        result.append(_blank(line))
     return "\n".join(result)
 
 
@@ -425,15 +430,40 @@ def _new_findings(before: str, after: str, markdown: bool, label: str) -> list[s
 
     コードブロック・抑止マーカー等の周辺コンテキストを考慮したうえで判定するため、
     new_string 単体の検査より誤検知が少ない。既存の違反は編集をブロックしない。
+    違反の同一性は表示用スニペットではなく（該当語, 指摘内容）の件数で判定し、
+    増加分は編集範囲に近い違反から優先して報告する。
     """
-    previous = Counter(check_text_all(before, markdown, label))
-    result = []
-    for message in check_text_all(after, markdown, label):
-        if previous[message] > 0:
-            previous[message] -= 1
-        else:
-            result.append(message)
-    return list(dict.fromkeys(result))
+    def key(text: str, f: Finding) -> tuple[str, str]:
+        return text[f.start:f.end], f.advice
+
+    previous = Counter(key(before, f) for f in find_violations(before, markdown))
+    current = find_violations(after, markdown)
+    counts = Counter(key(after, f) for f in current)
+
+    # 編集範囲（共通接頭辞・共通接尾辞を除いた区間）
+    prefix = 0
+    limit = min(len(before), len(after))
+    while prefix < limit and before[prefix] == after[prefix]:
+        prefix += 1
+    suffix = 0
+    while suffix < limit - prefix and before[-1 - suffix] == after[-1 - suffix]:
+        suffix += 1
+    edit_start, edit_end = prefix, len(after) - suffix
+
+    def distance(f: Finding) -> int:
+        if f.end >= edit_start and f.start <= edit_end:
+            return 0
+        return edit_start - f.end if f.end < edit_start else f.start - edit_end
+
+    reported: list[Finding] = []
+    for k, count in counts.items():
+        excess = count - previous[k]
+        if excess <= 0:
+            continue
+        candidates = sorted((f for f in current if key(after, f) == k), key=distance)
+        reported.extend(candidates[:excess])
+    reported.sort(key=lambda f: f.start)
+    return list(dict.fromkeys(_format_all(after, reported, label)))
 
 
 def _edit_errors(tool_name: str, tool_input: dict, file_path: str, markdown: bool, label: str) -> list[str]:

@@ -179,6 +179,17 @@ class PreprocessTest(unittest.TestCase):
         text = "説明文である。\n```\n最新版 セキュリティ面\n```\n以上。"
         self.assertEqual(flagged_words(text), [])
 
+    def test_nested_fence_is_skipped(self):
+        text = "例を示す。\n````markdown\n```\n内側\n```\n最新版\n````\n以上。"
+        self.assertEqual(flagged_words(text), [])
+
+    def test_shorter_fence_does_not_close(self):
+        text = "````\n```\n最新版\n````\n旧版"
+        self.assertEqual(flagged_words(text), ["旧版"])
+
+    def test_tilde_fence_is_skipped(self):
+        self.assertEqual(flagged_words("~~~\n最新版\n~~~"), [])
+
     def test_code_file_keeps_backticks(self):
         text = "const label = `最新版を取得`;"
         self.assertTrue(flagged_words(text, markdown=False))
@@ -264,6 +275,22 @@ class HookTest(unittest.TestCase):
             path.write_text("既存の最新版という記述。\n\n\n\n末尾の段落である。\n", encoding="utf-8")
             payload = {"tool_name": "Edit", "tool_input": {"file_path": str(path), "old_string": "末尾の段落", "new_string": "末尾のセクション"}}
             self.assertEqual(self.run_hook(payload).returncode, 0)
+
+    def test_edit_near_existing_violation_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.md"
+            path.write_text("最新版を参照する。\n説明を追加する。\n", encoding="utf-8")
+            payload = {"tool_name": "Edit", "tool_input": {"file_path": str(path), "old_string": "説明", "new_string": "詳細な説明"}}
+            self.assertEqual(self.run_hook(payload).returncode, 0)
+
+    def test_edit_adding_same_word_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.md"
+            path.write_text("最新版を参照する。\n説明を追加する。\n", encoding="utf-8")
+            payload = {"tool_name": "Edit", "tool_input": {"file_path": str(path), "old_string": "説明", "new_string": "最新版の説明"}}
+            result = self.run_hook(payload)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("最新版の説明", result.stderr)
 
     def test_edit_new_file_falls_back_to_new_string(self):
         payload = {"tool_name": "Edit", "tool_input": {"file_path": "/nonexistent/x.md", "old_string": "a", "new_string": "旧版"}}
