@@ -1,0 +1,14 @@
+{
+  "name": "ja-editorial-guard",
+  "displayName": "JA Editorial Guard",
+  "version": "1.0.0",
+  "description": "日本語出力の語彙・文体・構文を校正するSkillと、ファイル編集・コミット・PR作成時のNG表現検知Hook",
+  "author": {
+    "name": "c-ardinal",
+    "url": "https://github.com/c-ardinal"
+  },
+  "homepage": "https://github.com/c-ardinal/skills",
+  "repository": "https://github.com/c-ardinal/skills",
+  "license": "MIT",
+  "keywords": ["japanese", "writing", "editorial", "lint"]
+}

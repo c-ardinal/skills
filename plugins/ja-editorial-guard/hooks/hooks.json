@@ -1,0 +1,17 @@
+{
+  "description": "Write/Edit/MultiEdit と git commit・PR作成系コマンドの直前に日本語NG表現を検査する",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/skills/ja-editorial-guard/scripts/lint_ja_output.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
