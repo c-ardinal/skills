@@ -338,6 +338,18 @@ class HookTest(unittest.TestCase):
             payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/issues --input body.json"}}
             self.assertEqual(self.run_hook(payload).returncode, 2)
 
+    def test_gh_api_partially_quoted_path_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "body text.md").write_text("最新版\n", encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": 'gh api repos/o/r/issues -F body=@"body text.md"'}}
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_gh_pr_body_file_equals_form_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "body.md").write_text("運用面を改善する。\n", encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh pr create --title x --body-file=body.md"}}
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
     def test_gh_api_field_file_clean_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "body.md").write_text("運用の観点で改善する。\n", encoding="utf-8")

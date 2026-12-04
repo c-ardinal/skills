@@ -140,9 +140,6 @@ MARKER_REGION_END = "ja-lint-enable"
 COMMIT_CMD_RE = re.compile(r"\bgit\b[^\n|;&]*?\scommit\b")
 GH_TEXT_CMD_RE = re.compile(r"\bgh\s+(?:pr|issue)\s+(?:create|edit|comment|review)\b")
 GH_API_TEXT_RE = re.compile(r"\bgh\s+api\b[^\n]*?(?:/pulls|/issues|/comments|/reviews)")
-API_INPUT_FILE_RE = re.compile(r"(?:^|\s)--input(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
-API_FIELD_FILE_RE = re.compile(r"(?:^|\s)(?:-F|--field)(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
-MESSAGE_FILE_RE = re.compile(r"(?:^|\s)(?:-F|--file|--body-file)(?:=|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
 
 
 # ---------------------------------------------------------------------------
@@ -426,42 +423,27 @@ def _git_effective_dir(command: str, cwd: Path) -> Path:
     return effective
 
 
-def _message_files(command: str, cwd: Path) -> list[Path]:
-    if COMMIT_CMD_RE.search(command):
-        cwd = _git_effective_dir(command, cwd)
-    paths = []
-    for m in MESSAGE_FILE_RE.finditer(command):
-        raw = m.group(1)
-        try:
-            raw = shlex.split(raw)[0]
-        except (ValueError, IndexError):
-            continue
-        if raw == "-" or "=" in raw and not Path(raw).exists():
-            continue
-        candidate = Path(os.path.expanduser(raw))
-        if not candidate.is_absolute():
-            candidate = cwd / candidate
-        if candidate.is_file():
-            paths.append(candidate)
-    return paths
+def _option_values(command: str, flags: tuple[str, ...]) -> list[str]:
+    """コマンド全体をシェル規則で分割し、指定オプションの値を列挙する（`-F x` / `--file=x` 形式）。
+
+    引数の一部のみを引用符で囲む記法（例: body=@"a b.md"）も正しく解釈する。
+    """
+    try:
+        tokens = shlex.split(command, comments=False, posix=True)
+    except ValueError:
+        return []
+    values = []
+    for i, token in enumerate(tokens):
+        for flag in flags:
+            if token == flag and i + 1 < len(tokens):
+                values.append(tokens[i + 1])
+            elif flag.startswith("--") and token.startswith(flag + "="):
+                values.append(token[len(flag) + 1:])
+    return values
 
 
-def _api_field_files(command: str, cwd: Path) -> list[Path]:
-    """gh api の -F/--field key=@path と --input path で指定したファイルを列挙する（標準入力は対象外）。"""
+def _resolve_files(raws: list[str], cwd: Path) -> list[Path]:
     paths = []
-    raws: list[str] = []
-    for m in API_FIELD_FILE_RE.finditer(command):
-        try:
-            token = shlex.split(m.group(1))[0]
-        except (ValueError, IndexError):
-            continue
-        raws.append(token.partition("=@")[2])
-    # --input <file>: リクエストボディ全体をファイルから読み込む指定
-    for m in API_INPUT_FILE_RE.finditer(command):
-        try:
-            raws.append(shlex.split(m.group(1))[0])
-        except (ValueError, IndexError):
-            continue
     for raw in raws:
         if not raw or raw == "-":
             continue
@@ -471,6 +453,20 @@ def _api_field_files(command: str, cwd: Path) -> list[Path]:
         if candidate.is_file():
             paths.append(candidate)
     return paths
+
+
+def _message_files(command: str, cwd: Path) -> list[Path]:
+    """git commit -F / gh pr・issue --body-file で指定したメッセージファイルを列挙する。"""
+    if COMMIT_CMD_RE.search(command):
+        cwd = _git_effective_dir(command, cwd)
+    return _resolve_files(_option_values(command, ("-F", "--file", "--body-file")), cwd)
+
+
+def _api_field_files(command: str, cwd: Path) -> list[Path]:
+    """gh api の -F/--field key=@path と --input path で指定したファイルを列挙する（標準入力は対象外）。"""
+    raws = [v.partition("=@")[2] for v in _option_values(command, ("-F", "--field")) if "=@" in v]
+    raws += _option_values(command, ("--input",))
+    return _resolve_files(raws, cwd)
 
 
 def _apply_edits(original: str, edits: list[dict]) -> str | None:
