@@ -582,7 +582,8 @@ def collect_hook_errors(payload: dict) -> list[str]:
             errors.extend(_edit_errors(tool_name, tool_input, file_path, markdown, label))
 
     elif tool_name == "Bash":
-        command = tool_input.get("command", "")
+        # 行継続（バックスラッシュ＋改行）を空白へ正規化し、複数行表記のコマンドも同一に判定する
+        command = re.sub(r"\\\r?\n", " ", tool_input.get("command", ""))
         is_commit = bool(COMMIT_CMD_RE.search(command))
         is_gh_text = bool(GH_TEXT_CMD_RE.search(command))
         is_gh_api = bool(GH_API_TEXT_RE.search(command))
