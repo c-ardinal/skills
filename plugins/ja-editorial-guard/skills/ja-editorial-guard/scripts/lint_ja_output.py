@@ -406,6 +406,32 @@ def _is_markdown_path(path: str) -> bool:
     return path.lower().endswith(MARKDOWN_EXTENSIONS)
 
 
+def _message_args(command: str, is_gh_api: bool) -> list[str]:
+    """コマンドからメッセージ本文の引数値を抽出する（git -m・gh --title/--body・gh api -f/-F key=value）。"""
+    values = _option_values(command, ("-m", "--message", "-t", "--title", "-b", "--body"))
+    if is_gh_api:
+        for value in _option_values(command, ("-f", "--raw-field", "-F", "--field")):
+            key, sep, rest = value.partition("=")
+            if sep and not rest.startswith("@"):
+                values.append(rest)
+    return [v for v in values if v]
+
+
+def _shell_effective_dir(command: str, cwd: Path) -> Path:
+    """対象コマンドより前の `cd <path> &&` / `cd <path>;` を反映した作業ディレクトリを返す。"""
+    target = re.search(r"\b(?:git|gh)\b", command)
+    prefix = command[: target.start()] if target else command
+    effective = cwd
+    for m in re.finditer(r"(?:^|[;&|(]\s*)cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)", prefix):
+        try:
+            raw = shlex.split(m.group(1))[0]
+        except (ValueError, IndexError):
+            continue
+        path = Path(os.path.expanduser(raw))
+        effective = path if path.is_absolute() else effective / path
+    return effective
+
+
 def _git_effective_dir(command: str, cwd: Path) -> Path:
     """git commit の -C <path> 指定を反映した実効ディレクトリを返す（複数指定は累積適用）。"""
     m = re.search(r"\bgit\b([^\n|;&]*?)\scommit\b", command)
@@ -588,7 +614,12 @@ def collect_hook_errors(payload: dict) -> list[str]:
         is_gh_text = bool(GH_TEXT_CMD_RE.search(command))
         is_gh_api = bool(GH_API_TEXT_RE.search(command))
         if is_commit or is_gh_text or is_gh_api:
-            errors.extend(check_text(command, True, "command"))
+            # メッセージ引数を抽出し、その Markdown 内容を検査する。
+            # 抽出できない場合（ヒアドキュメント・標準入力等）はコマンド全体を検査する。
+            messages = _message_args(command, is_gh_api)
+            for text in messages or [command]:
+                errors.extend(check_text(text, True, "command"))
+        cwd = _shell_effective_dir(command, cwd)
         files: list[Path] = []
         if is_commit or is_gh_text:
             files.extend(_message_files(command, cwd))

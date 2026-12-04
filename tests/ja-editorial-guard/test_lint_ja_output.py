@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -357,6 +358,28 @@ class HookTest(unittest.TestCase):
                 with self.subTest(command=command):
                     payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": command}}
                     self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_body_argument_markdown_context(self):
+        body_prose = "```\nexample\n```\n最新版を参照する。"
+        body_fenced = "```\n最新版\n```\n説明である。"
+        cases = [(body_prose, 2), (body_fenced, 0)]
+        for body, expected in cases:
+            with self.subTest(body=body):
+                command = "gh pr create --title t --body " + shlex.quote(body)
+                payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+                self.assertEqual(self.run_hook(payload).returncode, expected)
+
+    def test_heredoc_commit_falls_back_to_command(self):
+        command = "git commit -F - <<'EOF'\n最新版へ更新\nEOF"
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_cd_before_commit_resolves_message_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "repo").mkdir()
+            Path(tmp, "repo", "msg.txt").write_text("最新版へ更新する。\n", encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "cd repo && git commit -F msg.txt"}}
+            self.assertEqual(self.run_hook(payload).returncode, 2)
 
     def test_gh_api_field_file_clean_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
