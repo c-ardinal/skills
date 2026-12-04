@@ -9,12 +9,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PLUGINS_DIR = ROOT / "plugins"
 TESTS_DIR = ROOT / "tests"
+README = ROOT / "README.md"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
 
 def load_marketplace() -> dict:
     return json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+
+
+def is_external(entry: dict) -> bool:
+    """リポジトリ外のソース（GitHub 等）を参照するエントリか判定する。外部エントリはローカルの構造検証対象外とする。"""
+    return not isinstance(entry["source"], str)
 
 
 def plugin_dirs() -> list[Path]:
@@ -31,8 +37,30 @@ class MarketplaceConsistencyTest(unittest.TestCase):
 
     def test_every_entry_has_plugin_dir(self):
         for entry in load_marketplace()["plugins"]:
+            if is_external(entry):
+                continue
             with self.subTest(plugin=entry["name"]):
                 self.assertTrue((ROOT / entry["source"]).is_dir(), "source のディレクトリが存在しない")
+
+    def test_external_entries(self):
+        # 外部リポジトリ由来のプラグインは GitHub ソースで参照し、ref/sha を固定せず常に最新版を取得する
+        local = {p.name for p in plugin_dirs()}
+        for entry in load_marketplace()["plugins"]:
+            if not is_external(entry):
+                continue
+            with self.subTest(plugin=entry["name"]):
+                source = entry["source"]
+                self.assertEqual(source.get("source"), "github", "外部ソースは github 形式のみ許容")
+                self.assertRegex(source.get("repo", ""), r"^[\w.-]+/[\w.-]+$")
+                self.assertFalse({"ref", "sha"} & source.keys(), "外部ソースは ref/sha 非固定とする")
+                self.assertNotIn(entry["name"], local, "plugins/ 配下のプラグイン名と重複")
+                self.assertIn("external", entry.get("tags", []), "外部由来を示す external タグが必要")
+                self.assertIn(f"](https://github.com/{source['repo']})", README.read_text(encoding="utf-8"),
+                              "README の収録一覧へ外部リポジトリへのリンクが必要")
+
+    def test_entry_names_unique(self):
+        names = [e["name"] for e in load_marketplace()["plugins"]]
+        self.assertEqual(len(names), len(set(names)), "marketplace.json のプラグイン名が重複")
 
 
 class PluginLayoutTest(unittest.TestCase):
@@ -43,6 +71,12 @@ class PluginLayoutTest(unittest.TestCase):
                 manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
                 self.assertEqual(manifest["name"], plugin.name, "plugin.json の name とディレクトリ名が不一致")
                 self.assertTrue(manifest.get("version"), "version 未設定（更新が配信されない）")
+
+    def test_plugin_readme(self):
+        # プラグイン固有の記述はリポジトリ直下ではなく各プラグインの README へ記載する
+        for plugin in plugin_dirs():
+            with self.subTest(plugin=plugin.name):
+                self.assertTrue((plugin / "README.md").is_file(), "プラグイン直下の README.md が存在しない")
 
     def test_skill_frontmatter(self):
         for plugin in plugin_dirs():

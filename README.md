@@ -4,55 +4,58 @@ c-ardinal の個人用エージェントSkill群を管理するリポジトリ�
 
 ## 収録プラグイン
 
-| プラグイン | 概要 | 構成要素 |
-| :--- | :--- | :--- |
-| [ja-editorial-guard](plugins/ja-editorial-guard) | 英語直訳の漢語と口語的な和語を排除し、熟語とカタカナ語を中心とした日本語へ校正する | Skill・PreToolUse Hook |
+| プラグイン | 出典 | 概要 | 構成要素 |
+| :--- | :--- | :--- | :--- |
+| [ja-editorial-guard](plugins/ja-editorial-guard) | 本リポジトリ | 英語直訳の漢語と口語的な和語を排除し、熟語とカタカナ語を中心とした日本語へ校正する | Skill・PreToolUse Hook |
+| [emil](https://github.com/emilkowalski/skills) | **外部**（emilkowalski/skills） | UI 設計・アニメーション・モーション・ジェスチャー・デザインレビュー用の Skill 群 | Skill |
+
+外部由来のプラグインは本リポジトリへ複製せず、`marketplace.json` から GitHub ソースとして参照する。`ref`・`sha` を固定しないため、導入・更新時は常に外部リポジトリのデフォルトブランチ最新コミットを取得する。仕様・ライセンスは各外部リポジトリの記載に従う。
 
 ## リポジトリ構成
 
 ```text
 .
 ├── .claude-plugin/
-│   └── marketplace.json                # マーケットプレイス定義（名称: c-ardinal-skills）
+│   └── marketplace.json            # マーケットプレイス定義（名称: c-ardinal-skills）
 ├── plugins/
-│   └── ja-editorial-guard/
+│   └── <plugin-name>/
 │       ├── .claude-plugin/plugin.json  # プラグインマニフェスト
-│       ├── hooks/hooks.json            # PreToolUse Hook 定義（${CLAUDE_PLUGIN_ROOT} 参照）
-│       └── skills/ja-editorial-guard/
-│           ├── SKILL.md                # 校正プロトコル本体
-│           ├── references/ng-dictionary.md
-│           └── scripts/lint_ja_output.py
+│       ├── README.md               # プラグイン固有の仕様・利用方法
+│       ├── hooks/hooks.json        # Hook 定義（任意。${CLAUDE_PLUGIN_ROOT} 参照）
+│       └── skills/<skill-name>/SKILL.md
 ├── tests/
-│   ├── _repo/                          # リポジトリ全体の構造検証（全プラグイン共通）
-│   └── ja-editorial-guard/             # プラグイン固有のテスト（ディレクトリ名 = プラグイン名）
-├── scripts/run_tests.sh                # 全テストの一括実行
-└── .github/workflows/test.yml          # テスト・全プラグインのマニフェスト検証の CI
+│   ├── _repo/                      # リポジトリ全体の構造検証（全プラグイン共通）
+│   └── <plugin-name>/              # プラグイン固有のテスト（ディレクトリ名 = プラグイン名）
+├── scripts/run_tests.sh            # 全テストの一括実行
+└── .github/workflows/test.yml      # テスト・全プラグインのマニフェスト検証の CI
 ```
 
 ## 導入手順
+
+以下の `<plugin-name>` は「収録プラグイン」の名称へ置換する。各プラグイン固有の利用方法・仕様は、各プラグインの README を参照する。
 
 ### A. Claude Code（CLI・デスクトップ・IDE）
 
 セッション内で以下を実行する。マーケットプレイス登録とプラグイン導入を1コマンドで実行できる（Claude Code v2.1.275 以降）。
 
 ```text
-/plugin install ja-editorial-guard --marketplace c-ardinal/skills
+/plugin install <plugin-name> --marketplace c-ardinal/skills
 ```
 
 旧バージョンの Claude Code では、マーケットプレイス登録と導入を個別に実行する。
 
 ```text
 /plugin marketplace add c-ardinal/skills
-/plugin install ja-editorial-guard@c-ardinal-skills
+/plugin install <plugin-name>@c-ardinal-skills
 ```
 
 シェルから導入する場合は以下を実行する。
 
 ```bash
-claude plugin install ja-editorial-guard --marketplace c-ardinal/skills
+claude plugin install <plugin-name> --marketplace c-ardinal/skills
 ```
 
-導入後は `/ja-editorial-guard:ja-editorial-guard` で Skill を明示的に呼出できる。Hook は導入時点から自動で有効になる。
+導入後は `/<plugin-name>:<skill-name>` で Skill を明示的に呼出できる。Hook を含むプラグインは導入時点から Hook が自動で有効になる。
 
 ### B. クラウド環境（Claude Code on the web・claude.ai・Cowork）
 
@@ -60,7 +63,7 @@ claude plugin install ja-editorial-guard --marketplace c-ardinal/skills
 
 1. [Customize > Plugins](https://claude.ai/customize/plugins) を開く。
 2. **Add > Add marketplace** を選択し、`c-ardinal/skills` を入力する。
-3. 一覧に表示された `ja-editorial-guard` を追加する。
+3. 一覧に表示された対象プラグインを追加する。
 4. 新規セッションを開始する。既存のターミナルセッションでは `/reload-plugins` を実行する。
 
 アカウントへ登録したプラグインは、チャット・Cowork・Claude Code（`<name>@synced` として同期）の全環境で利用できる。ただし、チャットで動作する要素は Skill のみである。Hook は Claude Code と Cowork でのみ動作する。
@@ -77,73 +80,14 @@ claude plugin install ja-editorial-guard --marketplace c-ardinal/skills
     }
   },
   "enabledPlugins": {
-    "ja-editorial-guard@c-ardinal-skills": true
+    "<plugin-name>@c-ardinal-skills": true
   }
 }
 ```
 
-### D. Skill 単体での手動配置
+### D. プラグイン固有の導入方法
 
-プラグイン機構を利用しない場合は、`plugins/ja-editorial-guard/skills/ja-editorial-guard/` ディレクトリを `~/.claude/skills/`（全プロジェクト共通）または `.claude/skills/`（プロジェクト固有）へ複製する。Hook を併用する場合は `~/.claude/settings.json` へ以下を追記する。
-
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Write|Edit|MultiEdit|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ~/.claude/skills/ja-editorial-guard/scripts/lint_ja_output.py"
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-claude.ai へ Skill 単体で登録する場合は、同ディレクトリを ZIP 圧縮し、[Customize > Skills](https://claude.ai/customize/skills) からアップロードする。
-
-## ja-editorial-guard の Hook 仕様
-
-`lint_ja_output.py` は PreToolUse Hook として以下の操作を検査し、NG 表現の検出時に終了コード 2 で実行をブロックする。Claude は指摘内容に従ってリライトし、操作を再実行する。
-
-| 対象ツール | 検査対象 |
-| :--- | :--- |
-| `Write` / `Edit` / `MultiEdit` | Markdown・テキスト・主要なソースコード・設定ファイルへの書込内容。`Edit` / `MultiEdit` は編集前後の全文を検査し、編集で新規に発生した違反のみを指摘する（既存のコードブロック・抑止マーカーを考慮する） |
-| `Bash` | `git commit`・`gh pr`・`gh issue`・`gh api`（PR/Issue 系）のコマンド文字列と、`-F` / `--body-file` / `-F key=@path` / `--input` で指定したメッセージファイル |
-
-動作要件は `python3`（3.9 以降）である。`python3` が存在しない環境では Hook がエラー終了し、ブロックは発生しない。
-
-### 検知ロジック
-
-漢字1文字の直訳語（`版`・`面`）は正当な熟語が多数存在する。単純な文字一致では過検知が多発するため、**直前の語の文字種**で判定する。
-
-- 英数字・カタカナ語の直後は検出する（例: `Python版`・`セキュリティ面`）。
-- 漢字熟語の直後は NG 熟語リストの該当時のみ検出する（例: `最新版`・`運用面`・`可用性面`）。
-- 独立した正当な熟語（例: `画面`・`表面`・`出版`・`初版`・`第2版`・`A面`）はホワイトリストで除外する。
-
-ブロックは作業を停止させるため、検知漏れより過検知の抑制を優先する。判定基準の詳細は [ng-dictionary.md](plugins/ja-editorial-guard/skills/ja-editorial-guard/references/ng-dictionary.md) に記載する。
-
-### 検査の抑止
-
-| 手段 | 効果 |
-| :--- | :--- |
-| インラインコード・コードブロック | Markdown 内の該当箇所を検査対象外とする（禁止表現の引用・解説用） |
-| `ja-lint-disable-line` | 記述した行を検査対象外とする |
-| `ja-lint-disable` 〜 `ja-lint-enable` | 両マーカー間の行を検査対象外とする |
-| `ja-lint-disable-file` | ファイル全体を検査対象外とする |
-| 環境変数 `JA_EDITORIAL_GUARD=off` | 検査全体を無効化する |
-
-### 手動検査
-
-```bash
-python3 plugins/ja-editorial-guard/skills/ja-editorial-guard/scripts/lint_ja_output.py README.md
-```
-
-違反を検出した場合は指摘を出力し、終了コード 1 で終了する。
+Skill 単体の手動配置等、プラグイン固有の導入方法は各プラグインの README に記載する。
 
 ## 開発
 
@@ -151,7 +95,7 @@ python3 plugins/ja-editorial-guard/skills/ja-editorial-guard/scripts/lint_ja_out
 
 ```bash
 ./scripts/run_tests.sh -v      # 全テスト
-python3 -m unittest discover -s tests/ja-editorial-guard -t tests/ja-editorial-guard   # 特定プラグインのみ
+python3 -m unittest discover -s tests/<plugin-name> -t tests/<plugin-name>   # 特定プラグインのみ
 claude plugin validate .
 ```
 
@@ -161,6 +105,8 @@ claude plugin validate .
 
 - `plugins/` 配下のディレクトリと `marketplace.json` の登録内容の不一致
 - `plugin.json` の `name` とディレクトリ名の不一致、`version` の未設定
+- プラグイン直下の `README.md` の欠落
+- 外部プラグインの不正な定義（GitHub 以外のソース、`ref`・`sha` の固定、`external` タグ・README 収録一覧へのリンクの欠落、名称重複）
 - `SKILL.md` の frontmatter 欠落、`name` とディレクトリ名の不一致
 - `${CLAUDE_PLUGIN_ROOT}` を参照しない Hook コマンド
 - プラグイン名と一致しない `tests/` 配下のディレクトリ
@@ -170,16 +116,28 @@ claude plugin validate .
 | 対象 | 規則 |
 | :--- | :--- |
 | プラグインディレクトリ | `plugins/<plugin-name>/`（kebab-case、`plugin.json` の `name` と一致） |
+| プラグイン README | `plugins/<plugin-name>/README.md`（プラグイン固有の仕様・利用方法を記載） |
 | Skill ディレクトリ | `plugins/<plugin-name>/skills/<skill-name>/`（`SKILL.md` の `name` と一致） |
 | テストディレクトリ | `tests/<plugin-name>/`（プラグイン名と一致）。全体共通は `tests/_repo/` |
 | テストファイル | `test_*.py`（unittest の探索対象） |
 
 ### Skill の追加手順
 
-1. `plugins/<plugin-name>/` を作成し、`.claude-plugin/plugin.json` と `skills/<skill-name>/SKILL.md` を配置する。
-2. `.claude-plugin/marketplace.json` の `plugins` 配列へエントリを追加する。
+1. `plugins/<plugin-name>/` を作成し、`.claude-plugin/plugin.json`・`README.md`・`skills/<skill-name>/SKILL.md` を配置する。
+2. `.claude-plugin/marketplace.json` の `plugins` 配列へエントリを追加し、本 README の「収録プラグイン」表へ1行追加する。
 3. スクリプトを含む場合は `tests/<plugin-name>/test_*.py` を作成する。
 4. `./scripts/run_tests.sh` と `claude plugin validate .` で検証する。
+
+### 外部プラグインの追加手順
+
+claude.ai では同一リポジトリ名（例: `<owner>/skills`）のマーケットプレイスを複数登録できない。名称が衝突する外部マーケットプレイスのプラグインは、以下の手順で本マーケットプレイス経由の参照へ切替える。
+
+1. 外部リポジトリの `.claude-plugin/marketplace.json` を確認し、対象プラグインの名称と配置を特定する。
+2. 本リポジトリの `marketplace.json` の `plugins` 配列へ、`"source": { "source": "github", "repo": "<owner>/<repo>" }` 形式のエントリを追加する。`tags` へ `external` を含める。外部プラグインがリポジトリ直下以外に存在する場合は `git-subdir` 形式を使用し、構造検証を併せて拡張する。
+3. 本 README の「収録プラグイン」表へ、出典を **外部** と明記した1行を追加する。
+4. `./scripts/run_tests.sh` と `claude plugin validate .` で検証する。
+
+外部プラグインは `plugins/` 配下・`tests/` 配下のディレクトリを作成しない。`version` の管理も外部リポジトリ側に従う。
 
 既存プラグインを更新した場合は、`plugin.json` の `version` を更新する。`version` を据え置いた場合、導入済み環境へ更新内容は配信されない。
 
