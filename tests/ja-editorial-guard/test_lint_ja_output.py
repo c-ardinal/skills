@@ -381,6 +381,12 @@ class HookTest(unittest.TestCase):
             payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "cd repo && git commit -F msg.txt"}}
             self.assertEqual(self.run_hook(payload).returncode, 2)
 
+    def test_gh_global_repo_flag_blocks(self):
+        for command in ("gh --repo o/r pr create --title t --body 最新版", "gh -R o/r issue create -b 最新版", "gh --repo=o/r api repos/o/r/issues -f body=最新版"):
+            with self.subTest(command=command):
+                payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+                self.assertEqual(self.run_hook(payload).returncode, 2)
+
     def test_gh_api_field_file_clean_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "body.md").write_text("運用の観点で改善する。\n", encoding="utf-8")

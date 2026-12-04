@@ -138,8 +138,10 @@ MARKER_REGION_END = "ja-lint-enable"
 
 # Bash コマンドのうち検査対象とするもの
 COMMIT_CMD_RE = re.compile(r"\bgit\b[^\n|;&]*?\scommit\b")
-GH_TEXT_CMD_RE = re.compile(r"\bgh\s+(?:pr|issue)\s+(?:create|edit|comment|review)\b")
-GH_API_TEXT_RE = re.compile(r"\bgh\s+api\b[^\n]*?(?:/pulls|/issues|/comments|/reviews)")
+# gh の継承フラグ（-R/--repo 等）がサブコマンドより前に置かれる記法も許容する
+_GH_PREFIX = r"\bgh(?:\s+-{1,2}[\w-]+(?:[= ](?!pr\b|issue\b|api\b)\S+)?)*"
+GH_TEXT_CMD_RE = re.compile(_GH_PREFIX + r"\s+(?:pr|issue)\s+(?:create|edit|comment|review)\b")
+GH_API_TEXT_RE = re.compile(_GH_PREFIX + r"\s+api\b[^\n]*?(?:/pulls|/issues|/comments|/reviews)")
 
 
 # ---------------------------------------------------------------------------
