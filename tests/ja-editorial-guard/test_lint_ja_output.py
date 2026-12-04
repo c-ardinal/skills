@@ -397,6 +397,14 @@ class HookTest(unittest.TestCase):
         payload = {"tool_name": "Bash", "tool_input": {"command": command}}
         self.assertEqual(self.run_hook(payload).returncode, 0)
 
+    def test_attached_short_option_values_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "msg.txt").write_text("最新版へ更新する。\n", encoding="utf-8")
+            for command in ("git commit -Fmsg.txt", "git commit -m clean -m最新版"):
+                with self.subTest(command=command):
+                    payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": command}}
+                    self.assertEqual(self.run_hook(payload).returncode, 2)
+
     def test_gh_api_field_file_clean_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "body.md").write_text("運用の観点で改善する。\n", encoding="utf-8")

@@ -466,7 +466,7 @@ def _git_effective_dir(command: str, cwd: Path) -> Path:
 
 
 def _option_values(command: str, flags: tuple[str, ...]) -> list[str]:
-    """コマンド全体をシェル規則で分割し、指定オプションの値を列挙する（`-F x` / `--file=x` 形式）。
+    """コマンド全体をシェル規則で分割し、指定オプションの値を列挙する（`-F x` / `-Fx` / `--file=x` 形式）。
 
     引数の一部のみを引用符で囲む記法（例: body=@"a b.md"）も正しく解釈する。
     """
@@ -481,6 +481,9 @@ def _option_values(command: str, flags: tuple[str, ...]) -> list[str]:
                 values.append(tokens[i + 1])
             elif flag.startswith("--") and token.startswith(flag + "="):
                 values.append(token[len(flag) + 1:])
+            elif len(flag) == 2 and token.startswith(flag) and len(token) > 2 and token[1] != "-":
+                # 短縮オプションの値連結記法（-Fmsg.txt / -m最新版）
+                values.append(token[2:])
     return values
 
 
