@@ -1,0 +1,28 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 全プラグインの単体テスト・構造検証
+        run: ./scripts/run_tests.sh -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: マーケットプレイス・全プラグインのマニフェスト検証
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate .
+          for plugin in plugins/*/; do
+            echo "== ${plugin}"
+            claude plugin validate "${plugin}"
+          done
