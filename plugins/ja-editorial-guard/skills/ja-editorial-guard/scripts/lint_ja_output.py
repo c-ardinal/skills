@@ -419,6 +419,20 @@ def _message_args(command: str, is_gh_api: bool) -> list[str]:
     return [v for v in values if v]
 
 
+HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][\w-]*)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?:\n|$)", re.S)
+
+
+def _heredoc_bodies(command: str) -> list[str]:
+    """コマンド内のヒアドキュメント本文を列挙する。"""
+    return [m.group(3) for m in HEREDOC_RE.finditer(command)]
+
+
+def _reads_stdin(command: str) -> bool:
+    """メッセージ・本文を標準入力から読み込む指定（-F - / --body-file - / --input - / key=@-）の有無を判定する。"""
+    values = _option_values(command, ("-F", "--file", "--body-file", "--input", "--field"))
+    return any(v == "-" or v.endswith("=@-") for v in values)
+
+
 def _shell_effective_dir(command: str, cwd: Path) -> Path:
     """対象コマンドより前の `cd <path> &&` / `cd <path>;` を反映した作業ディレクトリを返す。"""
     target = re.search(r"\b(?:git|gh)\b", command)
@@ -619,7 +633,12 @@ def collect_hook_errors(payload: dict) -> list[str]:
             # メッセージ引数を抽出し、その Markdown 内容を検査する。
             # 抽出できない場合（ヒアドキュメント・標準入力等）はコマンド全体を検査する。
             messages = _message_args(command, is_gh_api)
-            for text in messages or [command]:
+            # ヒアドキュメント本文（標準入力経由の本文）は引数抽出の成否と独立して検査する
+            heredocs = _heredoc_bodies(command)
+            messages += heredocs
+            if not messages or (_reads_stdin(command) and not heredocs):
+                messages.append(command)
+            for text in messages:
                 errors.extend(check_text(text, True, "command"))
         cwd = _shell_effective_dir(command, cwd)
         files: list[Path] = []

@@ -387,6 +387,16 @@ class HookTest(unittest.TestCase):
                 payload = {"tool_name": "Bash", "tool_input": {"command": command}}
                 self.assertEqual(self.run_hook(payload).returncode, 2)
 
+    def test_stdin_heredoc_with_title_blocks(self):
+        command = "gh pr create --title test --body-file - <<'EOF'\n最新版を参照する。\nEOF"
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_stdin_heredoc_clean_passes(self):
+        command = "gh pr create --title test --body-file - <<'EOF'\n```\n最新版\n```\n説明である。\nEOF"
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        self.assertEqual(self.run_hook(payload).returncode, 0)
+
     def test_gh_api_field_file_clean_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "body.md").write_text("運用の観点で改善する。\n", encoding="utf-8")
