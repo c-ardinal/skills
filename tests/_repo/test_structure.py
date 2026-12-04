@@ -44,6 +44,12 @@ class PluginLayoutTest(unittest.TestCase):
                 self.assertEqual(manifest["name"], plugin.name, "plugin.json の name とディレクトリ名が不一致")
                 self.assertTrue(manifest.get("version"), "version 未設定（更新が配信されない）")
 
+    def test_plugin_readme(self):
+        # プラグイン固有の記述はリポジトリ直下ではなく各プラグインの README へ記載する
+        for plugin in plugin_dirs():
+            with self.subTest(plugin=plugin.name):
+                self.assertTrue((plugin / "README.md").is_file(), "プラグイン直下の README.md が存在しない")
+
     def test_skill_frontmatter(self):
         for plugin in plugin_dirs():
             for skill_md in sorted(plugin.glob("skills/*/SKILL.md")):
