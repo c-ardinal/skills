@@ -126,7 +126,8 @@ NG_PATTERNS = [
 
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
-INLINE_CODE_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+# 段落内（空行を跨がない範囲）の改行を含むコードスパンにも一致させる
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])+?)(?<!`)\1(?!`)")
 
 MARKER_FILE = "ja-lint-disable-file"
 MARKER_LINE = "ja-lint-disable-line"
@@ -213,18 +214,28 @@ def _strip_markdown_code(text: str) -> str:
 
     閉じフェンスは開きフェンスと同一文字・同等以上の長さで、後続文字のない行のみ受理する
     （CommonMark 準拠。4連バッククォート内の3連バッククォートで終了しない）。
+    インラインコードはフェンス外の連続行をまとめて処理し、段落内の改行を跨ぐスパンも除外する。
     """
     lines = text.split("\n")
     open_char, open_len = "", 0
-    result = []
+    result: list[str] = []
+    prose: list[str] = []
+
+    def flush() -> None:
+        if prose:
+            chunk = "\n".join(prose)
+            result.extend(INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), chunk).split("\n"))
+            prose.clear()
+
     for line in lines:
         fence = FENCE_RE.match(line)
         if open_len == 0:
             if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+                flush()
                 open_char, open_len = fence.group(1)[0], len(fence.group(1))
                 result.append(_blank(line))
                 continue
-            result.append(INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), line))
+            prose.append(line)
             continue
         if (
             fence
@@ -234,6 +245,7 @@ def _strip_markdown_code(text: str) -> str:
         ):
             open_char, open_len = "", 0
         result.append(_blank(line))
+    flush()
     return "\n".join(result)
 
 
@@ -377,7 +389,26 @@ def _is_markdown_path(path: str) -> bool:
     return path.lower().endswith(MARKDOWN_EXTENSIONS)
 
 
+def _git_effective_dir(command: str, cwd: Path) -> Path:
+    """git commit の -C <path> 指定を反映した実効ディレクトリを返す（複数指定は累積適用）。"""
+    m = re.search(r"\bgit\b([^\n|;&]*?)\scommit\b", command)
+    if not m:
+        return cwd
+    try:
+        tokens = shlex.split(m.group(1))
+    except ValueError:
+        return cwd
+    effective = cwd
+    for i, token in enumerate(tokens):
+        if token == "-C" and i + 1 < len(tokens):
+            target = Path(os.path.expanduser(tokens[i + 1]))
+            effective = target if target.is_absolute() else effective / target
+    return effective
+
+
 def _message_files(command: str, cwd: Path) -> list[Path]:
+    if COMMIT_CMD_RE.search(command):
+        cwd = _git_effective_dir(command, cwd)
     paths = []
     for m in MESSAGE_FILE_RE.finditer(command):
         raw = m.group(1)

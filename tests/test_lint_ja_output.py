@@ -190,6 +190,15 @@ class PreprocessTest(unittest.TestCase):
     def test_tilde_fence_is_skipped(self):
         self.assertEqual(flagged_words("~~~\n最新版\n~~~"), [])
 
+    def test_inline_code_across_line_break_is_skipped(self):
+        self.assertEqual(flagged_words("例: `tool install\n最新版` を実行する。"), [])
+
+    def test_inline_code_does_not_cross_paragraph(self):
+        self.assertEqual(flagged_words("`開始\n\n最新版の説明`"), ["最新版"])
+
+    def test_double_backtick_span(self):
+        self.assertEqual(flagged_words("``a ` 最新版``"), [])
+
     def test_code_file_keeps_backticks(self):
         text = "const label = `最新版を取得`;"
         self.assertTrue(flagged_words(text, markdown=False))
@@ -322,6 +331,13 @@ class HookTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "msg.txt").write_text("運用面を改善する。\n", encoding="utf-8")
             payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "git commit -F msg.txt"}}
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
+    def test_git_c_option_message_file_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "repo").mkdir()
+            Path(tmp, "repo", "msg.txt").write_text("最新版へ更新する。\n", encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "git -C repo commit -F msg.txt"}}
             self.assertEqual(self.run_hook(payload).returncode, 2)
 
     def test_gh_api_pull_blocks(self):
