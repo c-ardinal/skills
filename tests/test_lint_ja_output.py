@@ -332,6 +332,12 @@ class HookTest(unittest.TestCase):
             payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/issues --input body.json"}}
             self.assertEqual(self.run_hook(payload).returncode, 2)
 
+    def test_gh_api_input_escaped_json_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "body.json").write_text(json.dumps({"title": "test", "body": "最新版"}), encoding="utf-8")
+            payload = {"tool_name": "Bash", "cwd": tmp, "tool_input": {"command": "gh api repos/o/r/issues --input body.json"}}
+            self.assertEqual(self.run_hook(payload).returncode, 2)
+
     def test_gh_api_field_file_clean_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "body.md").write_text("運用の観点で改善する。\n", encoding="utf-8")

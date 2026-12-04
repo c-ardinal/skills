@@ -545,6 +545,27 @@ def _edit_errors(tool_name: str, tool_input: dict, file_path: str, markdown: boo
     return errors
 
 
+def _json_strings(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [t for v in value.values() for t in _json_strings(v)]
+    if isinstance(value, list):
+        return [t for v in value for t in _json_strings(v)]
+    return []
+
+
+def _decoded_texts(content: str) -> list[str]:
+    """ファイル内容を検査用テキストへ変換する。JSON の場合は文字列値をデコードして返す（\\uXXXX エスケープ対策）。"""
+    stripped = content.lstrip()
+    if stripped.startswith(("{", "[")):
+        try:
+            return _json_strings(json.loads(content))
+        except ValueError:
+            pass
+    return [content]
+
+
 def collect_hook_errors(payload: dict) -> list[str]:
     """Hookペイロードから違反メッセージを列挙する。"""
     tool_name = payload.get("tool_name", "")
@@ -578,9 +599,11 @@ def collect_hook_errors(payload: dict) -> list[str]:
             files.extend(_api_field_files(command, cwd))
         for path in files:
             try:
-                errors.extend(check_text(path.read_text(encoding="utf-8", errors="ignore"), True, path.name))
+                content = path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
-                pass
+                continue
+            for text in _decoded_texts(content):
+                errors.extend(check_text(text, True, path.name))
 
     return list(dict.fromkeys(errors))
 
